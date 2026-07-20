@@ -198,6 +198,12 @@ def validateInputParameters() {
     if (params.cellpose_model && !params.segmentation.split(',').any{ it.equalsIgnoreCase("cellpose") }) {
         error "You can only provide a cellpose model if you have selected cellpose as one of your segmentation methods"
     }
+
+    if (params.skip_ashlar && params.illumination) {
+        error "params.skip_ashlar is incompatible with illumination correction (--illumination ${params.illumination}). " +
+              "ASHLAR applies the illumination (dfp/ffp) profiles while stitching, which is skipped for pre-stitched inputs. " +
+              "A pre-stitched image should already be illumination corrected, so unset --illumination or set --skip_ashlar false."
+    }
 }
 
 //
@@ -282,6 +288,19 @@ def validateInputSamplesheetMarkersheet ( samples, markers ) {
     // TODO: should the following test be in a separate validateInputSamplesheet() function?
 
     def num_cycles = sample_cycles.toSet().max()
+
+    if (params.skip_ashlar) {
+        def multi_cycle_samples = samples
+            .groupBy{ meta, image_tiles, dfp, ffp -> meta.id }
+            .findAll{ id, rows -> rows.size() > 1 }
+            .keySet()
+        if (multi_cycle_samples) {
+            error("params.skip_ashlar requires a single pre-stitched image per sample (one cycle), " +
+                  "but these samples have more than one cycle/image: ${multi_cycle_samples}. " +
+                  "Set --skip_ashlar false to run ASHLAR registration across cycles.")
+        }
+    }
+
     def channel_cycle_map = samples.collect{ meta, image_tiles, dfp, ffp -> [meta.id,meta.cycle_number] }.groupBy{ it[0] }
     channel_cycle_map.each { entry ->
         def last_val = 0

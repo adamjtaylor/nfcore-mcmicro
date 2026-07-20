@@ -703,5 +703,114 @@ nextflow_workflow {
 
         },
 
+        test("skip_ashlar: prestitched single image") {
+
+            tag "skip_ashlar"
+
+            when {
+                params {
+                    outdir = "$outputDir"
+                    segmentation = "mccellpose"
+                    skip_ashlar = true
+                }
+                workflow {
+                    """
+                    input[0] = Channel.of(
+                        [
+                            [id:"lunaphore", cycle_number:1],
+                            params.pipelines_testdata_base_path + '/data/prestitched/lunaphore_example.ome.tiff',
+                            [],
+                            [],
+                        ],
+                    )
+                    input[1] = Channel.of(
+                        [
+                            [channel_number: 1, cycle_number: 1, marker_name: 'DAPI'],
+                            [channel_number: 2, cycle_number: 1, marker_name: 'Cy5'],
+                            [channel_number: 3, cycle_number: 1, marker_name: 'TRITC'],
+                            [channel_number: 4, cycle_number: 1, marker_name: 'TNNT2'],
+                            [channel_number: 5, cycle_number: 1, marker_name: 'WGA'],
+                        ],
+                    )
+                    input[2] = ''
+                    input[3] = ''
+                    input[4] = ''
+                    input[5] = '$outputDir'
+                    """
+                }
+            }
+
+            then {
+                // ASHLAR must not have run: the pre-stitched image is passed
+                // straight through to segmentation and quantification.
+                def quant = CsvUtils.summarizeCsv("$outputDir/quantification/mcquant/mccellpose/lunaphore.csv")
+                assertAll (
+                    { assert workflow.success },
+                    { assert !path("$outputDir/registration/ashlar").exists() },
+                    // Downstream parity: segmentation produced a mask and MCQUANT a
+                    // cell table with one column per marker (+ standard columns),
+                    // exactly as it would from a genuine ASHLAR output.
+                    { assert path("$outputDir/segmentation/mccellpose/lunaphore_mask.ome.tif").exists() },
+                    { assert quant.rowCount > 0 },
+                    { assert quant.headers.contains('DAPI') },
+                    { assert quant.headers.contains('WGA') },
+                    { assert snapshot(
+                        ImageUtils.getImageMetadata("$outputDir/segmentation/mccellpose/lunaphore_mask.ome.tif"),
+                        quant.headers,
+                        workflow.out.versions,
+                    ).match() }
+                )
+            }
+
+        },
+
+        test("skip_ashlar: rejects an unstitched tile set") {
+
+            tag "skip_ashlar"
+
+            when {
+                params {
+                    outdir = "$outputDir"
+                    segmentation = "mccellpose"
+                    skip_ashlar = true
+                }
+                workflow {
+                    """
+                    // cycif-tonsil-cycle1 is an unstitched tile set (many <Image>
+                    // nodes), which is exactly what skip_ashlar must refuse.
+                    input[0] = Channel.of(
+                        [
+                            [id:"TEST1", cycle_number:1],
+                            "https://raw.githubusercontent.com/nf-core/test-datasets/modules/data/imaging/ome-tiff/cycif-tonsil-cycle1.ome.tif",
+                            [],
+                            [],
+                        ],
+                    )
+                    input[1] = Channel.of(
+                        [
+                            [channel_number: 1, cycle_number: 1, marker_name: 'DNA_6'],
+                            [channel_number: 2, cycle_number: 1, marker_name: 'ELANE'],
+                            [channel_number: 3, cycle_number: 1, marker_name: 'CD57'],
+                            [channel_number: 4, cycle_number: 1, marker_name: 'CD45'],
+                        ],
+                    )
+                    input[2] = ''
+                    input[3] = ''
+                    input[4] = ''
+                    input[5] = '$outputDir'
+                    """
+                }
+            }
+
+            then {
+                assertAll (
+                    { assert workflow.failed },
+                    { assert workflow.stdout.any { it.contains('single, pre-stitched OME image') } ||
+                             workflow.errorReport.contains('single, pre-stitched OME image') }
+                )
+            }
+
+        },
+
     ]
 }

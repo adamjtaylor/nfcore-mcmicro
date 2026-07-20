@@ -155,6 +155,18 @@ When `basicpy` is selected the nf-core module basicpy is run on the input image(
 
 Registration is a required step of the pipeline and the only module currently supported is ashlar. Ashlar is a software package that combines multi-tile microscopy images into a high-dimensional mosaic image. More information about ashlar can be found on the [ashlar website](https://labsyspharm.github.io/ashlar/). We plan to support other modules for registration in the future.
 
+##### Skipping registration for pre-stitched images
+
+If a sample is already a single, stitched and registered image (for example an OME-TIFF exported from another pipeline), running ASHLAR is redundant. On very large (gigapixel) planes it is also fatal: ASHLAR reassembles the whole plane in memory and fails with an out-of-memory error. Set `--skip_ashlar true` to bypass ASHLAR and pass the image straight into the downstream steps (background subtraction, TMA core separation, segmentation and quantification).
+
+`--skip_ashlar` has the following requirements:
+
+- Exactly one image per sample (a single cycle). Samples with more than one cycle/image will error.
+- The input must be a single stitched plane, i.e. its OME-XML must describe a single `<Image>` with a valid physical pixel size. Unstitched tile sets and multi-`<Image>` pyramids are rejected with a clear error, since downstream steps would misread them.
+- It is incompatible with illumination correction (`--illumination`), which ASHLAR applies while stitching; combining the two is an error. A pre-stitched image should already be illumination corrected.
+
+`--backsub` and `--tma_dearray` remain compatible with `--skip_ashlar` and operate on the pre-stitched image just as they would on an ASHLAR output.
+
 #### Background Subtraction
 
 This is an optional step that occurs immediately following registration. It is triggered by the `--backsub` flag. When this flag is selected, the module backsub is run on the output from the registration step. The backsub module performs pixel-by-pixel channel subtraction scaled by exposure times of pre-stitched tif images. More information about it can be found on the [backsub nf-core module website](https://nf-co.re/modules/backsub/).

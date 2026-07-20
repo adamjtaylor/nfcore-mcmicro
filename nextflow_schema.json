@@ -70,14 +70,22 @@
                     "type": "boolean",
                     "description": "If the sample is a tissue microarray (TMA), set this to 'true' to generate a separate output for each tissue core for pipeline steps beginning with cell segmentation. This also tends to speed up processing and reduce RAM usage."
                 },
+                "skip_ashlar": {
+                    "type": "boolean",
+                    "fa_icon": "fas fa-forward",
+                    "description": "Skip ASHLAR registration for a single, already stitched and registered image.",
+                    "help_text": "Set to `true` when each sample is a single pre-stitched, already-registered image (one cycle). ASHLAR is then bypassed and the image is passed straight into segmentation and quantification. This avoids ASHLAR's redundant re-stitching, which reassembles the full plane and fails with an out-of-memory error on gigapixel images. The input must be a single stitched plane (one OME `<Image>`) with a valid physical pixel size; inputs that are unstitched tile sets or multi-Image pyramids are rejected. Only one image per sample is allowed and it is incompatible with illumination correction (`--illumination`), which ASHLAR applies while stitching."
+                },
                 "segmentation": {
                     "type": "string",
                     "pattern": "^((mccellpose|cellpose|mesmer)?,?)*(?<!,)$",
-                    "description": "comma separated list of segmentation modules to run. options are ['mccellpose','cellpose','mesmer']"
+                    "description": "comma separated list of segmentation modules to run. options are ['mccellpose','cellpose','mesmer']",
+                    "default": "mccellpose"
                 },
                 "cellpose_model": {
                     "type": "string",
-                    "description": "optional model file for cellpose segmentation"
+                    "description": "optional model file for cellpose segmentation",
+                    "default": "[]"
                 },
                 "backsub": {
                     "type": "boolean",

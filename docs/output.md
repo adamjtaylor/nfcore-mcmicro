@@ -93,6 +93,8 @@ We generate a MultiQC formatted report with the extracted OME-xml data and the m
 
 </details>
 
+When `--skip_ashlar true` is set, ASHLAR does not run and no file is published here. The pre-stitched input image is passed through unchanged to the downstream steps, so the registration output seen by background subtraction, segmentation and quantification is the input image itself.
+
 ### Background Subtraction
 
 #### Backsub

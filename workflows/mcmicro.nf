@@ -84,22 +84,51 @@ workflow MCMICRO {
             .dump(tag: 'ch_samplesheet (after BASICPY)')
     }
 
-    ch_samplesheet
-        .map{ meta, image_tiles, dfp, ffp ->
-            [meta.subMap('id', 'pixel_size'), [meta.cycle_number, image_tiles, dfp, ffp]]
-        }
-        // FIXME: pass groupTuple size: from samplesheet cycle count
-        .groupTuple(sort: { a, b -> a[0] <=> b[0] } )
-        .map{ meta, cycles -> [meta] + cycles.collect{ it[1..-1] }.transpose() }
-        .dump(tag: 'ASHLAR in')
-        // flatten() handles list of empty-lists, turning it into a single empty list.
-        .multiMap{ meta, images, dfps, ffps ->
-            images: [meta, images]
-            dfps: dfps.flatten()
-            ffps: ffps.flatten()
-        }
-        | ASHLAR
-    ch_versions = ch_versions.mix(ASHLAR.out.versions)
+    // Registration output channel: [ val(meta.subMap('id','pixel_size')), path("*.ome.tif") ].
+    // Both branches below must satisfy this same contract so that BACKSUB,
+    // COREOGRAPH, segmentation and MCQUANT are agnostic to how it was produced.
+    def ch_registration = channel.empty()
+
+    if (params.skip_ashlar) {
+        // The image is already stitched and registered, so ASHLAR is redundant
+        // (and fatal on gigapixel planes, where it allocates the full plane and
+        // dies with a numpy memory error). Pass the single pre-stitched image
+        // straight through to the post-registration channel, after checking it
+        // meets the ASHLAR-output contract. A single image per sample is
+        // guaranteed by validateInputSamplesheetMarkersheet(); the OME-XML is
+        // already validated by OMEVALIDATION (consistent pixel size, channel
+        // count and pixel type), so here we only reject inputs that are not a
+        // single stitched plane (i.e. an unstitched tile set or a multi-Image
+        // pyramid, either of which downstream steps would misread).
+        ch_registration = ch_samplesheet
+            .map{ meta, image_tiles, dfp, ffp ->
+                if ((meta.tile_count ?: 1) > 1) {
+                    error "params.skip_ashlar expects a single, pre-stitched OME image for sample " +
+                          "'${meta.id}', but its OME-XML describes ${meta.tile_count} images. Provide a " +
+                          "single stitched plane (one <Image>), or set --skip_ashlar false to run ASHLAR."
+                }
+                [meta.subMap('id', 'pixel_size'), image_tiles]
+            }
+            .dump(tag: 'skip_ashlar (pass-through)')
+    } else {
+        ch_samplesheet
+            .map{ meta, image_tiles, dfp, ffp ->
+                [meta.subMap('id', 'pixel_size'), [meta.cycle_number, image_tiles, dfp, ffp]]
+            }
+            // FIXME: pass groupTuple size: from samplesheet cycle count
+            .groupTuple(sort: { a, b -> a[0] <=> b[0] } )
+            .map{ meta, cycles -> [meta] + cycles.collect{ it[1..-1] }.transpose() }
+            .dump(tag: 'ASHLAR in')
+            // flatten() handles list of empty-lists, turning it into a single empty list.
+            .multiMap{ meta, images, dfps, ffps ->
+                images: [meta, images]
+                dfps: dfps.flatten()
+                ffps: ffps.flatten()
+            }
+            | ASHLAR
+        ch_registration = ASHLAR.out.tif
+        ch_versions = ch_versions.mix(ASHLAR.out.versions)
+    }
 
     // Run Background Correction
     if (params.backsub) {
@@ -110,7 +139,7 @@ workflow MCMICRO {
             .map { it.replaceAll('(?<=,|^)null(?=,|$)', '') }
             .collectFile(name: 'markers_backsub.csv', sort: false, newLine: true)
 
-        ASHLAR.out.tif
+        ch_registration
             .combine(ch_backsub_markers)
             .dump(tag: 'BACKSUB IN')
             .multiMap{ meta, image, marker ->
@@ -122,7 +151,7 @@ workflow MCMICRO {
         post_registration = BACKSUB.out.backsub_tif
         ch_versions = ch_versions.mix(BACKSUB.out.versions)
     } else {
-        post_registration = ASHLAR.out.tif
+        post_registration = ch_registration
     }
 
     // Run Coreograph
